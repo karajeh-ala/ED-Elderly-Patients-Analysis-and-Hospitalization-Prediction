@@ -1,0 +1,165 @@
+#Merging datasets & extracting length of stay:
+mergedset_aging <- merge(triage, patients, by = ("subject_id"))
+triage4_aging <- merge(mergedset_aging, edstays, by = c("subject_id", "stay_id"))
+triage3_aging <- triage4_aging[,c(1:15,18:19,21:23)]
+intime <- as.POSIXct(triage3_aging$intime, format = "%Y/%m/%d %H:%M:%S")
+outtime <- as.POSIXct(triage3_aging$outtime, format = "%Y/%m/%d %H:%M:%S")
+library(data.table)
+intime <- as.data.table(intime) 
+outtime <- as.data.table(outtime)
+inyear <- format(intime, format = "%Y")
+triage3_aging <- cbind(triage3_aging, inyear)
+names(triage3_aging)[21] <- "in_Year"
+names(triage3_aging)[12] <- "gender"
+triage3_aging$in_Year <- as.numeric(triage3_aging$in_Year)
+triage3_aging$age <- triage3_aging$in_Year - triage3_aging$anchor_year + triage3_aging$anchor_age
+triage3_aging$length_of_stay <- as.numeric(triage3_aging$outtime - triage3_aging$intime)
+triage3_aging$length_of_stay <- triage3_aging$length_of_stay*(1/3600)
+triage3_aging$length_of_stay <- round(triage3_aging$length_of_stay, digits = 2)
+
+triage2_aging <- subset(triage3_aging, acuity== 1 | acuity == 2 | acuity == 3 | acuity == 4 | acuity == 5)
+triage2_aging <- triage2_aging[ ,c(1:12,18:23)]
+triage2_aging$gender <- as.factor(triage2_aging$gender)
+triage2_aging$pain <- as.numeric(triage2_aging$pain)
+colnames(triage2_aging)[11] <- "complaints"
+triage2_aging <- triage2_aging[,-c(1:2,16)]
+triage2_aging <- triage2_aging[,c(1:7,14:15,8:13)]
+triage2_agingp1 <- triage2_aging[1:100000, ]
+triage2_agingp2 <- triage2_aging[100001:200000, ]
+triage2_agingp3 <- triage2_aging[200001:300000, ]
+triage2_agingp4 <- triage2_aging[300001:440384, ]
+library(VIM)
+triage2agingp1_imp <- kNN(triage2_agingp1, imp_var=FALSE)
+triage2agingp2_imp <- kNN(triage2_agingp2, imp_var=FALSE)
+triage2agingp3_imp <- kNN(triage2_agingp3, imp_var=FALSE)
+triage2agingp4_imp <- kNN(triage2_agingp4, imp_var=FALSE)
+triage2_agingimp <- rbind(triage2agingp1_imp, triage2agingp2_imp, triage2agingp3_imp, triage2agingp4_imp)
+triage2_aging <- triage2_agingimp
+
+triage2_aging_olderadults <- subset(triage2_aging, age > 64)
+
+#Correlation & Probability Analysis:
+library(corrgram)
+triage2_aging_olderadults$acuity <- as.numeric(triage2_aging_olderadults$acuity)
+corrgram(triage2_aging_olderadults, order = TRUE, lower.panel = panel.shade, upper.panel = panel.pie)
+library(psych)
+triage2_agingsubset <- triage2_aging_olderadults[,1:10]
+corr.test(triage2_agingsubset, use = "complete")
+
+#Plots
+library(ggplot2)
+triage2_aging_olderadults$acuity <- as.factor(triage2_aging_olderadults$acuity)
+ggplot(triage2_aging_olderadults, aes(x = age,fill = disposition)) + geom_boxplot() + xlab("Age") + labs(fill="Disposition")
+ggplot(triage2_aging_olderadults, aes(x = arrival_transport,fill = acuity)) + geom_bar(position = "stack") + xlab("Arrival Transport Mean") + ylab("Count") + labs(fill="Acuity")
+ggplot(triage2_aging_olderadults, aes(x = acuity, y = heartrate)) + geom_boxplot(fill = 'steelblue') + xlab("Acuity") + ylab("Heart Rate")
+ggplot(triage2_aging_olderadults, aes(x = acuity, y = resprate)) + geom_boxplot(fill = 'steelblue') + xlab("Acuity") + ylab("Respiratory Rate")
+ggplot(triage2_aging_olderadults, aes(x = acuity, y = pain)) + geom_boxplot(fill = 'steelblue') + xlab("Acuity") + ylab("Pain")
+ggplot(triage2_oldercomps, aes(x = complaints,fill = acuity)) + geom_bar(position = "stack") + xlab("Complaint") + ylab("Count") + labs(fill="Acuity")
+ggplot(triage2_aging_olderadults, aes(x = arrival_transport,fill = disposition)) + geom_bar(position = "stack") + xlab("Arrival Transport Mean") + ylab("Count") + labs(fill="Disposition")
+
+#Creating subsets:
+library(data.table)
+olderadults_complaints <- as.data.table(table(triage2_aging_olderadults$complaints))
+library(forcats)
+triage2_aging_olderadults$complaints <- fct_collapse(triage2_aging_olderadults$complaints, Abd_pain =c("Abd pain","ABD PAIN"), SP_Fall =c("s/p Fall","S/P FALL"), Chest_pain =c("Chest pain","CHEST PAIN"), Dyspnea =c("Dyspnea","DYSPNEA","SOB"), Altered_mental_status =c("Altered mental status","ALTERED MENTAL STATUS"), Weakness =c("Weakness","WEAKNESS"), Wound_eval =c("Wound eval","WOUND EVAL"))
+triage2_oldercomps <- triage2_aging_olderadults[triage2_aging_olderadults$complaints == "Chest_pain" | triage2_aging_olderadults$complaints == "Dyspnea" | triage2_aging_olderadults$complaints == "SP_Fall" | triage2_aging_olderadults$complaints == "Abd_pain" | triage2_aging_olderadults$complaints == "Altered_mental_status" | triage2_aging_olderadults$complaints == "Weakness" | triage2_aging_olderadults$complaints == "Wound_eval" | triage2_aging_olderadults$complaints == "BRBPR" | triage2_aging_olderadults$complaints == "Dizziness" | triage2_aging_olderadults$complaints == "Syncope" | triage2_aging_olderadults$complaints == "Abnormal labs" | triage2_aging_olderadults$complaints == "Fever" | triage2_aging_olderadults$complaints == "Back pain" | triage2_aging_olderadults$complaints == "Chest pain, Dyspnea" | triage2_aging_olderadults$complaints == "s/p Fall, Transfer", ]
+
+#Group Analysis:
+olderadults_ac1 <- subset(triage2_aging_olderadults, acuity=="1")
+olderadults_ac2 <- subset(triage2_aging_olderadults, acuity=="2")
+olderadults_ac3 <- subset(triage2_aging_olderadults, acuity=="3")
+olderadults_ac4 <- subset(triage2_aging_olderadults, acuity=="4")
+olderadults_ac5 <- subset(triage2_aging_olderadults, acuity=="5")
+
+olderadults_amb <- subset(triage2_aging_olderadults, arrival_transport=="AMBULANCE")
+olderadults_win <- subset(triage2_aging_olderadults, arrival_transport=="WALK IN")
+olderadults_hel <- subset(triage2_aging_olderadults, arrival_transport=="HELICOPTER")
+
+olderadults_home <- subset(triage2_aging_olderadults, disposition=="HOME")
+olderadults_admitted <- subset(triage2_aging_olderadults, disposition=="ADMITTED")
+olderadults_transfered <- subset(triage2_aging_olderadults, disposition=="TRANSFER")
+options(scipen = 999)
+olderadults_wound <- subset(triage2_aging_olderadults, complaints =="Wound eval")
+
+triage2_oldercomps$complaints <- droplevels(triage2_oldercomps$complaints)
+triage2_olderhosp <- triage2_oldercomps[,-c(9,13)]
+triage2_hospforolder <- subset(triage2_olderhosp, disposition =="HOME" | disposition =="ADMITTED")
+triage2_hospforolder$disposition <- as.factor(triage2_hospforolder$disposition)
+triage2_hospforolder$disposition <- droplevels(triage2_hospforolder$disposition)
+
+
+#To find & omit the outliers:
+outliers_tempold <- boxplot(triage2_hospforolder$temperature, plot = FALSE)$out
+triage2_hospforolder[triage2_hospforolder$temperature %in% outliers_tempold, "temperature"] = NA
+outliers_hrateold <- boxplot(triage2_hospforolder$heartrate, plot = FALSE)$out
+triage2_hospforolder[triage2_hospforolder$heartrate %in% outliers_hrateold, "heartrate"] = NA
+outliers_resprateold <- boxplot(triage2_hospforolder$resprate, plot = FALSE)$out
+triage2_hospforolder[triage2_hospforolder$resprate %in% outliers_resprateold, "resprate"] = NA
+outliers_o2satold <- boxplot(triage2_hospforolder$o2sat, plot = FALSE)$out
+triage2_hospforolder[triage2_hospforolder$o2sat %in% outliers_o2satold, "o2sat"] = NA
+outliers_sbpold <- boxplot(triage2_hospforolder$sbp, plot = FALSE)$out
+triage2_hospforolder[triage2_hospforolder$sbp %in% outliers_sbpold, "sbp"] = NA
+outliers_dbpold <- boxplot(triage2_hospforolder$dbp, plot = FALSE)$out
+triage2_hospforolder[triage2_hospforolder$dbp %in% outliers_dbpold, "dbp"] = NA
+outliers_painold <- boxplot(triage2_hospforolder$pain, plot = FALSE)$out
+triage2_hospforolder[triage2_hospforolder$pain %in% outliers_painold, "pain"] = NA
+outliers_ageold <- boxplot(triage2_hospforolder$age, plot = FALSE)$out
+triage2_hospforolder[triage2_hospforolder$age %in% outliers_ageold, "age"] = NA
+
+#Replacing NA's with KNN Imputation:
+library(VIM)
+triage_hospforolder <- kNN(triage2_hospforolder, imp_var=FALSE)
+triage_hospforolder$acuity <- as.factor(triage_hospforolder$acuity)
+
+#Data Normalization:
+scaledtriage_old <- scale(triage_hospforolder[,1:8])
+library(data.table)
+scaledtriage_old <- as.data.table(scaledtriage_old)
+triage_hospforolder <- cbind(scaledtriage_old, triage_hospforolder[,9:13])
+remove(scaledtriage_old)
+
+
+#One-hot encoding for MLP & SGB Models:
+library(fastDummies) 
+triage_hospforolder <- dummy_cols(triage_hospforolder, select_columns = "complaints") 
+triage_hospforolder <- dummy_cols(triage_hospforolder, select_columns = "acuity")
+triage_hospforolder <- dummy_cols(triage_hospforolder, select_columns = "gender")
+triage_hospforolder <- dummy_cols(triage_hospforolder, select_columns = "arrival_transport")
+triage_hospforolder <- triage_hospforolder[,-c(9:12)]
+
+#Models Development:
+library(caret)
+set.seed(12345)
+index_hosp <- createDataPartition(triage_hospforolder$disposition, p = 0.8, list = FALSE)
+trainData_hosp <- triage_hospforolder[index_hosp, ]
+validationData_hosp <- triage_hospforolder[-index_hosp, ]
+
+#For RF, LR & CART models:
+DataTrain_hosp <- trainData_hosp[,-13]
+DataValidation_hosp <- validationData_hosp[,-13]
+
+#For MLP & SGB Model:
+DataTrain_hosp <- trainData_hosp[,-9]
+DataValidation_hosp <- validationData_hosp[,-9]
+
+set.seed(1234)
+
+CARTModel_hosp <- train(x = DataTrain_hosp, y = trainData_hosp$disposition, method = "rpart", metric = "Accuracy", trControl = trainControl(method = "cv", number = 5))
+RFModel_hosp <- train(x = DataTrain_hosp, y = trainData_hosp$disposition, method = "ranger", metric = "Accuracy", trControl = trainControl(method = "cv", number = 5))
+SGBModel_hosp <- train(x = DataTrain_hosp, y = trainData_hosp$disposition, method = "gbm", metric = "Accuracy", trControl = trainControl(method = "cv", number = 5))
+LModel_hosp <- train(x = DataTrain_hosp, y = trainData_hosp$disposition, method = "glm", family=binomial() , metric = "Accuracy")
+MLPModel_hosp <- train(x = DataTrain_hosp, y = trainData_hosp$disposition, method = "mlpML", metric = "Accuracy", trControl = trainControl(method = "cv", number = 5))
+
+RFModel_hosp <- train(x = DataTrain_hosp, y = trainData_hosp$disposition, method = "ranger", metric = "Accuracy", trControl = trainControl(method = "cv", number = 5))
+
+predictontestrf_hosp <- predict(RFModel_hosp, newdata = DataValidation_hosp)
+confusionMatrix(predictontestrf_hosp, validationData_hosp$disposition, positive = "ADMITTED")
+predictonTestsgb_hosp <- predict(SGBModel_hosp, newdata = DataValidation_hosp)
+confusionMatrix(predictonTestsgb_hosp, validationData_hosp$disposition, positive = "ADMITTED")
+predictonTestCART_hosp <- predict(CARTModel_hosp, newdata = DataValidation_hosp)
+confusionMatrix(predictonTestCART_hosp, validationData_hosp$disposition, positive = "ADMITTED")
+predictontestl_hosp <- predict(LModel_hosp, newdata = DataValidation_hosp)
+confusionMatrix(predictontestl_hosp, validationData_hosp$disposition, positive = "ADMITTED")
+predictontestmlp_hosp <- predict(MLPModel_hosp, newdata = DataValidation_hosp)
+confusionMatrix(predictontestmlp_hosp, validationData_hosp$disposition, positive = "ADMITTED")
+
